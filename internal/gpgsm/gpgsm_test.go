@@ -40,7 +40,7 @@ func TestParseArgs(t *testing.T) {
 	t.Run("Cobra subcommand not intercepted", func(t *testing.T) {
 		for _, args := range [][]string{
 			{"setup", "--global"},
-			{"readers", "--json"},
+			{"readers", "--verbose"},
 			{"--reader", "YubiKey", "cert"},
 			{"verify", "sig.pem", "data.txt"},
 			{"--help"},

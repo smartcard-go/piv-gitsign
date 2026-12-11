@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/smartcard-go/clikit/clierr"
 	"github.com/smartcard-go/clikit/pki"
 	"github.com/smartcard-go/clikit/sheet"
 	"github.com/smartcard-go/clikit/termio"
@@ -20,18 +19,6 @@ import (
 	"github.com/smartcard-go/piv-gitsign/internal/signer"
 	"github.com/spf13/cobra"
 )
-
-// SetupResultJSON is emitted by `piv-gitsign setup --json`.
-type SetupResultJSON struct {
-	Applied     bool              `json:"applied"`
-	Scope       string            `json:"scope"`
-	Reader      string            `json:"reader"`
-	Slot        string            `json:"slot"`
-	Signer      string            `json:"signer"`
-	Fingerprint string            `json:"fingerprint"`
-	SHA256      string            `json:"sha256"`
-	GitConfig   map[string]string `json:"git_config"`
-}
 
 func (a *App) setupCmd() *cobra.Command {
 	var (
@@ -98,38 +85,27 @@ func (a *App) setupCmd() *cobra.Command {
 				}
 			}
 
-			res := SetupResultJSON{
-				Applied:     apply,
-				Scope:       scope,
-				Reader:      string(usedReader),
-				Slot:        slot.String(),
-				Signer:      gpgsm.SignerLabel(cert),
-				Fingerprint: fpr,
-				SHA256:      gpgsm.CertSHA256Hex(cert),
-				GitConfig:   cfgMap,
+			w := cmd.OutOrStdout()
+			s := sheet.New(w)
+			s.Row("Reader", string(usedReader))
+			s.Row("Slot", slot.String())
+			s.Row("Signer", gpgsm.SignerLabel(cert))
+			s.Row("Key", sheet.PublicKeyName(cert.PublicKey))
+			s.Row("Fingerprint", fpr)
+			s.Row("Expires", sheet.Expiry(cert.NotAfter, time.Now()))
+			if err := s.Flush(); err != nil {
+				return err
 			}
-			return a.report(&res, func(w io.Writer) error {
-				s := sheet.New(w)
-				s.Row("Reader", res.Reader)
-				s.Row("Slot", res.Slot)
-				s.Row("Signer", res.Signer)
-				s.Row("Key", sheet.PublicKeyName(cert.PublicKey))
-				s.Row("Fingerprint", res.Fingerprint)
-				s.Row("Expires", sheet.Expiry(cert.NotAfter, time.Now()))
-				if err := s.Flush(); err != nil {
-					return err
-				}
-				_, _ = fmt.Fprintln(w)
-				if apply {
-					_, _ = fmt.Fprintf(w, "Applied %s Git configuration:\n", scope)
-				} else {
-					_, _ = fmt.Fprintf(w, "Run the following commands (or re-run with --apply):\n")
-				}
-				for _, k := range keys {
-					_, _ = fmt.Fprintf(w, "  git config %s %s %q\n", scopeFlag, k, cfgMap[k])
-				}
-				return nil
-			})
+			_, _ = fmt.Fprintln(w)
+			if apply {
+				_, _ = fmt.Fprintf(w, "Applied %s Git configuration:\n", scope)
+			} else {
+				_, _ = fmt.Fprintf(w, "Run the following commands (or re-run with --apply):\n")
+			}
+			for _, k := range keys {
+				_, _ = fmt.Fprintf(w, "  git config %s %s %q\n", scopeFlag, k, cfgMap[k])
+			}
+			return nil
 		},
 	}
 	f := cmd.Flags()
@@ -154,7 +130,7 @@ func (a *App) signCmd() *cobra.Command {
 			if len(args) == 1 {
 				inPath = args[0]
 			}
-			payload, err := readInputFile(a.In, cmd.CommandPath(), inPath)
+			payload, err := readInputFile(cmd.InOrStdin(), cmd.CommandPath(), inPath)
 			if err != nil {
 				return err
 			}
@@ -196,9 +172,9 @@ func (a *App) signCmd() *cobra.Command {
 			}
 
 			if derOut {
-				return termio.OutputBinary(a.Out, a.IsTerminal, outPath, sigDER)
+				return termio.OutputBinary(cmd.OutOrStdout(), a.IsTerminal, outPath, sigDER)
 			}
-			return termio.Output(a.Out, outPath, gpgsm.ArmorSignature(sigDER))
+			return termio.Output(cmd.OutOrStdout(), outPath, gpgsm.ArmorSignature(sigDER))
 		},
 	}
 	f := cmd.Flags()
@@ -206,22 +182,6 @@ func (a *App) signCmd() *cobra.Command {
 	f.BoolVar(&derOut, "der", false, "output raw DER CMS SignedData instead of PEM SIGNED MESSAGE")
 	f.StringVarP(&outPath, "out", "o", "", "write signature to file (default stdout)")
 	return cmd
-}
-
-// VerifyResultJSON is emitted by `piv-gitsign verify --json`.
-type VerifyResultJSON struct {
-	Verified    bool       `json:"verified"`
-	Trusted     bool       `json:"trusted"`
-	Signer      string     `json:"signer"`
-	Subject     string     `json:"subject"`
-	Issuer      string     `json:"issuer"`
-	Emails      []string   `json:"emails,omitempty"`
-	PublicKey   string     `json:"public_key"`
-	Fingerprint string     `json:"fingerprint"`
-	SHA256      string     `json:"sha256"`
-	SigningTime *time.Time `json:"signing_time,omitempty"`
-	NotAfter    time.Time  `json:"not_after"`
-	Revocation  string     `json:"revocation,omitempty"`
 }
 
 func (a *App) verifyCmd() *cobra.Command {
@@ -243,7 +203,7 @@ func (a *App) verifyCmd() *cobra.Command {
 			if len(args) == 2 {
 				dataPath = args[1]
 			}
-			payload, err := readInputFile(a.In, cmd.CommandPath(), dataPath)
+			payload, err := readInputFile(cmd.InOrStdin(), cmd.CommandPath(), dataPath)
 			if err != nil {
 				return err
 			}
@@ -268,47 +228,27 @@ func (a *App) verifyCmd() *cobra.Command {
 				return err
 			}
 
-			out := VerifyResultJSON{
-				Verified:    true,
-				Trusted:     res.Trusted,
-				Signer:      gpgsm.SignerLabel(res.Signer),
-				Subject:     res.Signer.Subject.String(),
-				Issuer:      res.Signer.Issuer.String(),
-				Emails:      gpgsm.CertEmails(res.Signer),
-				PublicKey:   sheet.PublicKeyName(res.Signer.PublicKey),
-				Fingerprint: gpgsm.CertFingerprintHex(res.Signer),
-				SHA256:      gpgsm.CertSHA256Hex(res.Signer),
-				NotAfter:    res.Signer.NotAfter.UTC(),
-				Revocation:  res.Revocation,
+			s := sheet.New(cmd.OutOrStdout())
+			status := "valid"
+			if !res.Trusted {
+				status = "valid (trust chain not checked)"
 			}
+			s.Row("Signature", status)
+			s.Row("Signer", gpgsm.SignerLabel(res.Signer))
+			s.Row("Issuer", res.Signer.Issuer.String())
+			s.Row("Key", sheet.PublicKeyName(res.Signer.PublicKey))
+			s.Row("Fingerprint", gpgsm.CertFingerprintHex(res.Signer))
 			if !res.SigningTime.IsZero() {
-				t := res.SigningTime.UTC()
-				out.SigningTime = &t
+				s.Row("Signing time", res.SigningTime.UTC().Format(time.RFC3339))
 			}
-
-			return a.report(&out, func(w io.Writer) error {
-				s := sheet.New(w)
-				status := "valid"
-				if !out.Trusted {
-					status = "valid (trust chain not checked)"
-				}
-				s.Row("Signature", status)
-				s.Row("Signer", out.Signer)
-				s.Row("Issuer", out.Issuer)
-				s.Row("Key", out.PublicKey)
-				s.Row("Fingerprint", out.Fingerprint)
-				if out.SigningTime != nil {
-					s.Row("Signing time", out.SigningTime.Format(time.RFC3339))
-				}
-				s.Row("Expires", sheet.Expiry(out.NotAfter, time.Now()))
-				if out.Revocation != "" {
-					s.Row("Revocation", out.Revocation)
-				}
-				if a.Verbose {
-					s.Row("SHA-256", out.SHA256)
-				}
-				return s.Flush()
-			})
+			s.Row("Expires", sheet.Expiry(res.Signer.NotAfter, time.Now()))
+			if res.Revocation != "" {
+				s.Row("Revocation", res.Revocation)
+			}
+			if a.Verbose {
+				s.Row("SHA-256", gpgsm.CertSHA256Hex(res.Signer))
+			}
+			return s.Flush()
 		},
 	}
 	f := cmd.Flags()
@@ -345,10 +285,10 @@ func (a *App) certCmd() *cobra.Command {
 				return err
 			}
 			if derOut {
-				return termio.OutputBinary(a.Out, a.IsTerminal, outPath, cert.Raw)
+				return termio.OutputBinary(cmd.OutOrStdout(), a.IsTerminal, outPath, cert.Raw)
 			}
 			pemBytes := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})
-			return termio.Output(a.Out, outPath, pemBytes)
+			return termio.Output(cmd.OutOrStdout(), outPath, pemBytes)
 		},
 	}
 	f := cmd.Flags()
@@ -367,6 +307,3 @@ func readInputFile(r io.Reader, cmdPath, path string) ([]byte, error) {
 	}
 	return b, nil
 }
-
-// Keep clierr referenced.
-var _ = clierr.Usage

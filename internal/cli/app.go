@@ -4,7 +4,6 @@ package cli
 import (
 	"context"
 	"crypto"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -43,7 +42,6 @@ type App struct {
 	Pinentry        string
 	NoVerifyTrust   bool
 	NoCheckIdentity bool
-	JSON            bool
 	Verbose         bool
 	Trace           bool
 }
@@ -61,18 +59,22 @@ func NewApp() *App {
 
 // Main runs piv-gitsign with SIGINT cancellation and returns the process exit code.
 func Main(args []string) int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
+	if req, ok, err := gpgsm.ParseArgs(args); ok {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
 
-	app := NewApp()
-	err := app.Run(ctx, args)
-	if err == nil {
+		app := NewApp()
+		if err != nil {
+			_, _ = fmt.Fprintf(app.Err, "piv-gitsign: %v\n", err)
+			return clierr.ExitUsage
+		}
+		if err := app.execGPGSM(ctx, req); err != nil {
+			_, _ = fmt.Fprintf(app.Err, "piv-gitsign: %v\n", err)
+			return clierr.ExitCode(err, classifyError)
+		}
 		return clierr.ExitOK
 	}
-	if errors.Is(err, cobrax.ErrHelpShown) {
-		return clierr.ExitUsage
-	}
-	return clierr.ExitCode(err, classifyError)
+	return cobrax.Main(NewApp().rootCmd(), args, classifyError)
 }
 
 func classifyError(err error) (int, bool) {
@@ -96,21 +98,23 @@ func (a *App) Run(ctx context.Context, args []string) error {
 			}
 			return clierr.Usage("%v", err)
 		}
-		if err := a.loadConfig(a.rootCmd()); err != nil {
+		if err := a.execGPGSM(ctx, req); err != nil {
 			if a.Err != nil {
 				_, _ = fmt.Fprintf(a.Err, "piv-gitsign: %v\n", err)
 			}
 			return err
 		}
-		err := a.runGPGSM(ctx, req)
-		if err != nil && a.Err != nil {
-			_, _ = fmt.Fprintf(a.Err, "piv-gitsign: %v\n", err)
-		}
-		return err
+		return nil
 	}
 
-	root := a.rootCmd()
-	return cobrax.Execute(ctx, root, args, a.Err)
+	return cobrax.Execute(ctx, a.rootCmd(), args, a.Err)
+}
+
+func (a *App) execGPGSM(ctx context.Context, req *gpgsm.Request) error {
+	if err := a.loadConfig(a.rootCmd()); err != nil {
+		return err
+	}
+	return a.runGPGSM(ctx, req)
 }
 
 func (a *App) rootCmd() *cobra.Command {
@@ -140,7 +144,6 @@ func (a *App) rootCmd() *cobra.Command {
 	pf.StringVar(&a.Pinentry, "pinentry", "", "Assuan pinentry program for GUI/IDE PIN prompts (e.g. pinentry, pinentry-mac)")
 	pf.BoolVar(&a.NoVerifyTrust, "no-verify-trust", false, "skip X.509 CA chain verification (verify cryptographic signature only)")
 	pf.BoolVar(&a.NoCheckIdentity, "no-check-identity", false, "skip verifying that user.signingKey matches the PIV certificate")
-	pf.BoolVar(&a.JSON, "json", false, "emit machine-readable JSON output")
 	pf.BoolVarP(&a.Verbose, "verbose", "v", false, "show extra details")
 	pf.BoolVar(&a.Trace, "trace", false, "trace ISO 7816-4 APDUs to stderr (secrets redacted)")
 
@@ -157,15 +160,6 @@ func (a *App) rootCmd() *cobra.Command {
 	attachExamples(root)
 	cobrax.ApplyNoFileCompletions(root)
 	return root
-}
-
-func (a *App) report(v any, text func(io.Writer) error) error {
-	if a.JSON {
-		enc := json.NewEncoder(a.Out)
-		enc.SetIndent("", "  ")
-		return enc.Encode(v)
-	}
-	return text(a.Out)
 }
 
 func parseSlot(name string) (piv.Slot, error) {

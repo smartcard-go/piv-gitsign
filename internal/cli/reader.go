@@ -23,14 +23,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// ReaderJSON describes an attached PC/SC reader and its PIV card/signing cert.
-type ReaderJSON struct {
-	Index       int    `json:"index"`
-	Reader      string `json:"reader"`
-	PIV         string `json:"piv,omitempty"`
-	Signer      string `json:"signer,omitempty"`
-	Fingerprint string `json:"fingerprint,omitempty"`
-	Status      string `json:"status,omitempty"`
+type readerRow struct {
+	index       int
+	reader      string
+	piv         string
+	signer      string
+	fingerprint string
+	status      string
 }
 
 func listReaders() ([]string, error) {
@@ -56,10 +55,8 @@ func (a *App) readersCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			readers, err := pcsc.ReadersContext(cmd.Context())
 			if errors.Is(err, pcsc.ErrNoReadersAvailable) || len(readers) == 0 {
-				return a.report([]ReaderJSON{}, func(w io.Writer) error {
-					_, err := fmt.Fprintln(w, "no readers attached")
-					return err
-				})
+				_, err := fmt.Fprintln(cmd.OutOrStdout(), "no readers attached")
+				return err
 			}
 			if err != nil {
 				return err
@@ -68,21 +65,20 @@ func (a *App) readersCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rows := a.readerStatuses(cmd.Context(), readers, slot)
-			return a.report(rows, func(w io.Writer) error { return writeReaders(w, rows) })
+			return writeReaders(cmd.OutOrStdout(), a.readerStatuses(cmd.Context(), readers, slot))
 		},
 	}
 }
 
-func writeReaders(w io.Writer, rows []ReaderJSON) error {
+func writeReaders(w io.Writer, rows []readerRow) error {
 	s := sheet.New(w)
 	s.Header("#", "reader", "card", "signer")
 	for _, r := range rows {
-		card := "PIV (" + r.PIV + ")"
-		if r.PIV == "" {
-			card = r.Status
+		card := "PIV (" + r.piv + ")"
+		if r.piv == "" {
+			card = r.status
 		}
-		s.Row(strconv.Itoa(r.Index), r.Reader, card, r.Signer)
+		s.Row(strconv.Itoa(r.index), r.reader, card, r.signer)
 	}
 	return s.Flush()
 }
@@ -113,9 +109,9 @@ func (a *App) pickReaderForUser(ctx context.Context, slot piv.Slot, userSelector
 	}
 
 	rows := a.readerStatuses(ctx, readers, slot)
-	var withPIV []ReaderJSON
+	var withPIV []readerRow
 	for _, r := range rows {
-		if r.PIV != "" {
+		if r.piv != "" {
 			withPIV = append(withPIV, r)
 		}
 	}
@@ -123,14 +119,14 @@ func (a *App) pickReaderForUser(ctx context.Context, slot piv.Slot, userSelector
 	case 0:
 		return "", clierr.Explain("no reader holds a card with a PIV application", clierr.ErrNoCard)
 	case 1:
-		return pcsc.Reader(withPIV[0].Reader), nil
+		return pcsc.Reader(withPIV[0].reader), nil
 	}
 
 	// Multiple PIV cards attached: try matching by user.signingKey / -u selector.
 	if sel := strings.TrimSpace(userSelector); sel != "" {
 		var matched []pcsc.Reader
 		for _, row := range withPIV {
-			r := pcsc.Reader(row.Reader)
+			r := pcsc.Reader(row.reader)
 			_ = a.onReader(ctx, r, false, func(card *piv.Card) error {
 				if cert, err := card.Certificate(ctx, slot); err == nil {
 					if signer.MatchesUser(cert, sel) {
@@ -151,8 +147,8 @@ func (a *App) pickReaderForUser(ctx context.Context, slot piv.Slot, userSelector
 		len(withPIV), strings.ReplaceAll(strings.TrimSuffix(list.String(), "\n"), "\n", "\n  "))
 }
 
-func (a *App) readerStatuses(ctx context.Context, readers []pcsc.Reader, slot piv.Slot) []ReaderJSON {
-	rows := make([]ReaderJSON, 0, len(readers))
+func (a *App) readerStatuses(ctx context.Context, readers []pcsc.Reader, slot piv.Slot) []readerRow {
+	rows := make([]readerRow, 0, len(readers))
 	for i, r := range readers {
 		if a.Trace && a.Err != nil {
 			_, _ = fmt.Fprintf(a.Err, "# looking for a PIV application in %s\n", r)
@@ -167,15 +163,15 @@ func (a *App) readerStatuses(ctx context.Context, readers []pcsc.Reader, slot pi
 			}
 			return nil
 		})
-		row := ReaderJSON{
-			Index:       i,
-			Reader:      string(r),
-			PIV:         app.Version.String(),
-			Signer:      signerLabel,
-			Fingerprint: fpr,
+		row := readerRow{
+			index:       i,
+			reader:      string(r),
+			piv:         app.Version.String(),
+			signer:      signerLabel,
+			fingerprint: fpr,
 		}
 		if err != nil {
-			row.PIV, row.Status = "", explainReaderError(err)
+			row.piv, row.status = "", explainReaderError(err)
 		}
 		rows = append(rows, row)
 	}

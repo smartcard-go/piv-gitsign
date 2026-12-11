@@ -26,26 +26,30 @@ var (
 )
 
 func (a *App) wireCompletions(root *cobra.Command) {
-	_ = root.RegisterFlagCompletionFunc("reader", cobrax.CompleteReaders(listReaders))
-	_ = root.RegisterFlagCompletionFunc("slot", cobrax.CompleteStatic(slotCompletions...))
-	_ = root.RegisterFlagCompletionFunc("hash", cobrax.CompleteStatic(hashCompletions...))
-	_ = root.RegisterFlagCompletionFunc("pinentry", cobrax.CompleteStatic(pinentryCompletions...))
-	_ = root.MarkPersistentFlagFilename("config", "yaml", "yml", "toml", "json")
-	_ = root.MarkPersistentFlagFilename("roots", "pem", "crt")
-	_ = root.MarkPersistentFlagFilename("intermediates", "pem", "crt")
+	cobrax.RegisterFlagCompletions(root, map[string]cobrax.CompletionFunc{
+		"config":        cobrax.CompleteFileExts("yaml", "yml", "toml", "json"),
+		"reader":        cobrax.CompleteReaders(listReaders),
+		"slot":          cobrax.CompleteStatic(slotCompletions...),
+		"hash":          cobrax.CompleteStatic(hashCompletions...),
+		"roots":         cobrax.CompleteFileExts("pem", "crt", "cer", "der"),
+		"intermediates": cobrax.CompleteFileExts("pem", "crt", "cer", "der"),
+		"pinentry":      cobrax.CompleteStatic(pinentryCompletions...),
+		"crl":           cobrax.CompleteFileExts("crl", "pem", "der"),
+		"program":       cobrax.CompleteFileExts(),
+		"user":          cobrax.CompleteStatic(),
+	})
 
 	if cmd, _, err := root.Find([]string{"sign"}); err == nil && cmd != root {
 		cmd.ValidArgsFunction = cobrax.CompleteArgs(cobrax.CompleteFiles)
-		_ = cmd.MarkFlagFilename("out", "sig", "p7s", "pem")
+		_ = cmd.RegisterFlagCompletionFunc("out", cobrax.CompleteFileExts("sig", "p7s", "pem", "der"))
 	}
 
 	if cmd, _, err := root.Find([]string{"verify"}); err == nil && cmd != root {
-		cmd.ValidArgsFunction = cobrax.CompleteArgs(cobrax.CompleteFiles, cobrax.CompleteFiles)
-		_ = cmd.MarkFlagFilename("crl", "crl", "pem", "der")
+		cmd.ValidArgsFunction = cobrax.CompleteArgs(cobrax.CompleteFilesArg("sig", "p7s", "pem", "der"), cobrax.CompleteFiles)
 	}
 
 	if cmd, _, err := root.Find([]string{"cert"}); err == nil && cmd != root {
-		_ = cmd.MarkFlagFilename("out", "pem", "crt", "der")
+		_ = cmd.RegisterFlagCompletionFunc("out", cobrax.CompleteFileExts("pem", "crt", "cer", "der"))
 	}
 }
 

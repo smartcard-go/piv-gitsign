@@ -10,7 +10,6 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"math/big"
@@ -126,17 +125,15 @@ func TestMultiReaderAutoMatchAndCLICommands(t *testing.T) {
 	svc.AddReader("Generic PIV Reader (Alice)", &pcsctest.Card{Respond: aliceCard.Respond})
 	svc.AddReader("Generic PIV Reader (Bob)", &pcsctest.Card{Respond: bobCard.Respond})
 
-	// 1. `piv-gitsign readers --json` lists both PIV cards and their signer certificates.
-	out, _, err := runApp(t, "", "readers", "--json")
+	// 1. `piv-gitsign readers` lists both PIV cards and their signer certificates.
+	out, _, err := runApp(t, "", "readers")
 	if err != nil {
 		t.Fatalf("readers: %v", err)
 	}
-	var readers []cli.ReaderJSON
-	if err := json.Unmarshal([]byte(out), &readers); err != nil {
-		t.Fatalf("unmarshal readers: %v\n%s", err, out)
-	}
-	if len(readers) != 2 || !strings.Contains(readers[0].Signer, "alice@example.com") || !strings.Contains(readers[1].Signer, "bob@example.com") {
-		t.Fatalf("unexpected readers: %+v", readers)
+	for _, want := range []string{"Generic PIV Reader (Alice)", "alice@example.com", "Generic PIV Reader (Bob)", "bob@example.com"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("readers output missing %q:\n%s", want, out)
+		}
 	}
 
 	// 2. Multi-reader automatic card selection via Git's `-u <fingerprint>` (no --reader needed!).
@@ -153,34 +150,30 @@ func TestMultiReaderAutoMatchAndCLICommands(t *testing.T) {
 		t.Fatalf("expected SIG_CREATED with Bob's fingerprint, got:\n%s", statusOut)
 	}
 
-	// 3. Verify Bob's signature via `piv-gitsign verify --roots ca.pem --json`.
+	// 3. Verify Bob's signature via `piv-gitsign verify --roots ca.pem`.
 	sigFile := filepath.Join(dir, "bob.sig")
 	if err := os.WriteFile(sigFile, []byte(sigOut), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	verOut, _, err := runApp(t, payload, "--roots", ca.pem, "--json", "verify", sigFile, "-")
+	verOut, _, err := runApp(t, payload, "--roots", ca.pem, "verify", sigFile, "-")
 	if err != nil {
 		t.Fatalf("verify: %v", err)
 	}
-	var verRes cli.VerifyResultJSON
-	if err := json.Unmarshal([]byte(verOut), &verRes); err != nil {
-		t.Fatalf("unmarshal verify: %v", err)
-	}
-	if !verRes.Verified || !verRes.Trusted || verRes.Fingerprint != bobFpr {
-		t.Fatalf("unexpected verify result: %+v", verRes)
+	for _, want := range []string{"valid", "bob@example.com", bobFpr} {
+		if !strings.Contains(verOut, want) {
+			t.Fatalf("verify output missing %q:\n%s", want, verOut)
+		}
 	}
 
-	// 4. `piv-gitsign setup --reader Alice --json` and `piv-gitsign cert --reader Alice`.
-	setupOut, _, err := runApp(t, "", "--reader", "Alice", "--json", "setup")
+	// 4. `piv-gitsign setup --reader Alice` and `piv-gitsign cert --reader Alice`.
+	setupOut, _, err := runApp(t, "", "--reader", "Alice", "setup")
 	if err != nil {
 		t.Fatalf("setup: %v", err)
 	}
-	var setupRes cli.SetupResultJSON
-	if err := json.Unmarshal([]byte(setupOut), &setupRes); err != nil {
-		t.Fatalf("unmarshal setup: %v", err)
-	}
-	if setupRes.GitConfig["gpg.format"] != "x509" || setupRes.Fingerprint != gpgsm.CertFingerprintHex(aliceCert) {
-		t.Fatalf("unexpected setup result: %+v", setupRes)
+	for _, want := range []string{"gpg.format", `"x509"`, gpgsm.CertFingerprintHex(aliceCert)} {
+		if !strings.Contains(setupOut, want) {
+			t.Fatalf("setup output missing %q:\n%s", want, setupOut)
+		}
 	}
 
 	certOut, _, err := runApp(t, "", "--reader", "Alice", "cert")
@@ -204,6 +197,21 @@ func TestMultiReaderAutoMatchAndCLICommands(t *testing.T) {
 	compOut, _, err := runApp(t, "", "__complete", "--slot", "")
 	if err != nil || !strings.Contains(compOut, "9c") {
 		t.Fatalf("expected slot completions, got err=%v out=%q", err, compOut)
+	}
+
+	cfgComp, _, err := runApp(t, "", "__complete", "--config", "")
+	if err != nil || !strings.Contains(cfgComp, "yaml") || !strings.Contains(cfgComp, "toml") {
+		t.Fatalf("expected config extension completions, got err=%v out=%q", err, cfgComp)
+	}
+
+	verArgComp, _, err := runApp(t, "", "__complete", "verify", "")
+	if err != nil || !strings.Contains(verArgComp, "sig") || !strings.Contains(verArgComp, "pem") {
+		t.Fatalf("expected verify signature file extension completions, got err=%v out=%q", err, verArgComp)
+	}
+
+	readersComp, _, err := runApp(t, "", "__complete", "readers", "")
+	if err != nil || !strings.Contains(readersComp, ":4") {
+		t.Fatalf("expected ShellCompDirectiveNoFileComp (:4) for readers, got err=%v out=%q", err, readersComp)
 	}
 }
 
