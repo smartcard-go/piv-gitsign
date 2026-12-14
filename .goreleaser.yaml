@@ -5,7 +5,7 @@ project_name: piv-gitsign
 
 before:
   hooks:
-    - sh -c 'mkdir -p dist/completions && go run . completion bash > dist/completions/piv-gitsign.bash && go run . completion zsh > dist/completions/_piv-gitsign && go run . completion fish > dist/completions/piv-gitsign.fish'
+    - sh -c 'mkdir -p .completions && go run . completion bash > .completions/piv-gitsign.bash && go run . completion zsh > .completions/_piv-gitsign && go run . completion fish > .completions/piv-gitsign.fish'
 
 builds:
   - id: piv-gitsign
@@ -28,7 +28,7 @@ archives:
     files:
       - LICENSE
       - README.md
-      - src: dist/completions/*
+      - src: .completions/*
         dst: completions
         strip_parent: true
     name_template: >-
@@ -65,11 +65,11 @@ nfpms:
       - src: LICENSE
         dst: /usr/share/doc/piv-gitsign/LICENSE
         type: license
-      - src: dist/completions/piv-gitsign.bash
+      - src: .completions/piv-gitsign.bash
         dst: /usr/share/bash-completion/completions/piv-gitsign
-      - src: dist/completions/_piv-gitsign
+      - src: .completions/_piv-gitsign
         dst: /usr/share/zsh/vendor-completions/_piv-gitsign
-      - src: dist/completions/piv-gitsign.fish
+      - src: .completions/piv-gitsign.fish
         dst: /usr/share/fish/vendor_completions.d/piv-gitsign.fish
   - <<: *package
     id: rpm
