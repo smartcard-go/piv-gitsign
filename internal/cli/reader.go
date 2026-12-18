@@ -14,6 +14,7 @@ import (
 	"github.com/smartcard-go/clikit/clierr"
 	"github.com/smartcard-go/clikit/cobrax"
 	"github.com/smartcard-go/clikit/sheet"
+	"github.com/smartcard-go/clikit/termio"
 	"github.com/smartcard-go/iso7816"
 	"github.com/smartcard-go/pcsc"
 	"github.com/smartcard-go/piv"
@@ -212,7 +213,14 @@ func (a *App) obtainPIN(ctx context.Context, reader pcsc.Reader, _ piv.Reference
 	if v := os.Getenv("PIV_PIN"); v != "" {
 		return []byte(v), nil
 	}
-	// If an explicit pinentry program is configured, use it first.
+	// If an explicit askpass program is configured, use it first.
+	if prog := strings.TrimSpace(a.Askpass); prog != "" {
+		if resolved := termio.FindAskpass(prog); resolved != "" {
+			prog = resolved
+		}
+		return termio.AskpassSecret(ctx, prog, fmt.Sprintf("Enter PIV PIN to sign with %s\nPIN:", reader))
+	}
+	// If an explicit pinentry program is configured, use it next.
 	if prog := strings.TrimSpace(a.Pinentry); prog != "" {
 		return pinentry.Ask(ctx, prog, "piv-gitsign", fmt.Sprintf("Enter PIV PIN to sign with %s", reader), "PIN:")
 	}

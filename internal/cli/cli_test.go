@@ -24,9 +24,9 @@ import (
 	"github.com/smartcard-go/clikit/cobrax"
 	"github.com/smartcard-go/pcsc/pcsctest"
 	"github.com/smartcard-go/piv"
-	"github.com/smartcard-go/piv/pivtest"
 	"github.com/smartcard-go/piv-gitsign/internal/cli"
 	"github.com/smartcard-go/piv-gitsign/internal/gpgsm"
+	"github.com/smartcard-go/piv/pivtest"
 )
 
 type testCA struct {

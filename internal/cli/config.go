@@ -49,6 +49,7 @@ func (a *App) loadConfig(cmd *cobra.Command) error {
 	a.Hash = v.GetString("hash")
 	a.Roots = v.GetString("roots")
 	a.Intermediates = v.GetString("intermediates")
+	a.Askpass = v.GetString("askpass")
 	a.Pinentry = v.GetString("pinentry")
 	a.NoVerifyTrust = v.GetBool("no-verify-trust") || v.GetBool("no_verify_trust")
 	a.NoCheckIdentity = v.GetBool("no-check-identity") || v.GetBool("no_check_identity")

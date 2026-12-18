@@ -39,6 +39,7 @@ type App struct {
 	Hash            string
 	Roots           string
 	Intermediates   string
+	Askpass         string
 	Pinentry        string
 	NoVerifyTrust   bool
 	NoCheckIdentity bool
@@ -141,6 +142,7 @@ func (a *App) rootCmd() *cobra.Command {
 	pf.StringVar(&a.Hash, "hash", "sha256", "signing digest: sha256, sha384, sha512")
 	pf.StringVar(&a.Roots, "roots", "", "PEM root CA bundle for signature verification (default: system roots)")
 	pf.StringVar(&a.Intermediates, "intermediates", "", "PEM intermediate CA bundle embedded in signatures and used for verification")
+	pf.StringVar(&a.Askpass, "askpass", "", "SSH_ASKPASS-compatible program for GUI PIN prompts (env PIV_GITSIGN_ASKPASS, SMARTCARD_ASKPASS, SSH_ASKPASS)")
 	pf.StringVar(&a.Pinentry, "pinentry", "", "Assuan pinentry program for GUI/IDE PIN prompts (e.g. pinentry, pinentry-mac)")
 	pf.BoolVar(&a.NoVerifyTrust, "no-verify-trust", false, "skip X.509 CA chain verification (verify cryptographic signature only)")
 	pf.BoolVar(&a.NoCheckIdentity, "no-check-identity", false, "skip verifying that user.signingKey matches the PIV certificate")
